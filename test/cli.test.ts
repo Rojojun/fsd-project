@@ -220,6 +220,36 @@ test('tick spec: 설정의 역할별 에이전트를 쓴다', () => {
   assert.equal(stateOf(root, 'A-1').holds[0].kind, 'question');
 });
 
+test('tick --agent로 다른 에이전트를 강제하면 원래 역할에 적힌 모델 이름은 넘기지 않는다', () => {
+  const root = specifiedApi();
+  writeFileSync(join(root, 'fsd.config.json'), JSON.stringify({
+    roles: {
+      'spec-writer': { agent: 'agy', model: 'gemini-4-neon-high' },
+      qa: { agent: 'agy', model: 'gemini-4-neon-high' },
+      auditor: { agent: 'agy', model: 'gemini-4-neon-high' },
+    },
+    verify: {
+      command: 'test -f e2e/{id}/api.test.mjs',
+      agentCommand: 'node --check e2e/{id}/api.test.mjs',
+    },
+  }));
+  // A-1은 specified이므로 dev 완료 후 verify에서 --agent claude가 gemini 모델명을 받지 않는지 확인
+  runEnv(root, fakeByPrompt(root, 'claude', [{ marker: '', stdout: devOut(['a'], 's') }]), 'tick', 'dev', '--agent', 'claude');
+  const env = fakeDesigner(root, 'claude', { stdout: qaOut });
+  mkdirSync(join(root, 'e2e', 'A-1'), { recursive: true });
+  writeFileSync(join(root, 'e2e', 'A-1', 'api.test.mjs'), '// AC-1');
+  const vr = runEnv(root, env, 'tick', 'verify', '--agent', 'claude');
+  assert.equal(vr.status, 0, vr.stderr);
+  assert.doesNotMatch(argsOf(root, 'claude'), /gemini-4-neon-high/);
+  assert.match(argsOf(root, 'claude'), /node --check e2e\/A-1\/api\.test\.mjs/);
+
+  // spec과 audit에서도 다른 에이전트 강제 시 원래 역할 모델명을 넘기지 않는다
+  writeFileSync(join(root, 'requirements', 'B-1.md'), req('B-1'));
+  const specEnv = fakeDesigner(root, 'claude', { stdout: claudeOut({ status: 'question', questions: ['Q'], spec: null }) });
+  assert.equal(runEnv(root, specEnv, 'tick', 'spec', '--agent', 'claude').status, 0);
+  assert.doesNotMatch(argsOf(root, 'claude'), /gemini-4-neon-high/);
+});
+
 test('tick spec: 에이전트가 실패하면 상태를 바꾸지 않고 실패로 끝나며 기록은 남긴다', () => {
   const root = workspace({ 'A-1.md': req('A-1') });
   const env = fakeBin(root, 'claude', 'boom', 3);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { agyAgent } from '../src/agents/agy.ts';
 import { claudeAgent } from '../src/agents/claude.ts';
 import { codexAgent } from '../src/agents/codex.ts';
 import type { AgentTask, Exec, ExecResult } from '../src/agents/types.ts';
@@ -35,6 +36,7 @@ test('claude: 구조화 출력을 결과로 돌려주고 비용·턴·모델을 
   assert.equal(r.agent, 'claude');
   assert.equal(r.model, 'claude-opus-5-5');
   assert.equal(r.usage.costUsd, 0.3410736);
+  assert.equal(r.usage.cachedInputTokens, 40288);
   assert.equal(r.usage.turns, 3);
   assert.equal(r.usage.outputTokens, 450);
 });
@@ -106,7 +108,9 @@ test('codex: 마지막 메시지를 결과로 돌려주고 토큰 사용량을 �
   assert.equal(r.agent, 'codex');
   assert.equal(r.usage.costUsd, null);
   assert.equal(r.usage.inputTokens, 57840);
+  assert.equal(r.usage.cachedInputTokens, 28672);
   assert.equal(r.usage.outputTokens, 96);
+  assert.equal(r.usage.toolCalls, 1);
   assert.equal(r.usage.turns, 1);
 });
 
@@ -131,7 +135,7 @@ test('codex: 마지막 메시지가 JSON이 아니면 invalid-output', async () 
   assert.equal(r.reason, 'invalid-output');
 });
 
-for (const [name, make] of [['claude', claudeAgent], ['codex', codexAgent]] as const) {
+for (const [name, make] of [['claude', claudeAgent], ['codex', codexAgent], ['agy', agyAgent]] as const) {
   test(`${name}: 시간 한도를 넘기면 timeout 실패다`, async () => {
     const r = await make(fakeExec(done('', { code: null, timedOut: true })).exec)(task);
     assert.ok(!r.ok);
@@ -145,3 +149,56 @@ for (const [name, make] of [['claude', claudeAgent], ['codex', codexAgent]] as c
     assert.match(r.detail, /not logged in/);
   });
 }
+
+const agyOk = JSON.stringify({
+  conversation_id: 'c-1',
+  status: 'SUCCESS',
+  response: '{"status":"question"}',
+  num_turns: 2,
+  structured_output: { status: 'question', questions: ['무엇?'] },
+  usage: { input_tokens: 14117, output_tokens: 377, cache_read_tokens: 15278, total_tokens: 14494 },
+});
+
+test('agy: 구조화 출력을 결과로 돌려주고 토큰·턴·모델을 정규화한다', async () => {
+  const { exec } = fakeExec(done(agyOk));
+  const r = await agyAgent(exec)({ ...task, model: 'gemini-4-neon-high' });
+  assert.ok(r.ok);
+  assert.equal((r.output as { status: string }).status, 'question');
+  assert.equal(r.agent, 'agy');
+  assert.equal(r.model, 'gemini-4-neon-high');
+  assert.equal(r.usage.costUsd, null);
+  assert.equal(r.usage.inputTokens, 14117);
+  assert.equal(r.usage.cachedInputTokens, 15278);
+  assert.equal(r.usage.outputTokens, 377);
+  assert.equal(r.usage.turns, 2);
+});
+
+test('agy: 읽기 전용은 plan 모드를 켜고 쓰기 과제는 끄며 모델 지정을 넘긴다', async () => {
+  const ro = fakeExec(done(agyOk));
+  await agyAgent(ro.exec)(task);
+  assert.equal(ro.calls[0].command, 'agy');
+  assert.equal(ro.calls[0].cwd, '/work');
+  assert.equal(ro.calls[0].timeoutMs, 1000);
+  assert.ok(ro.calls[0].args.includes('--dangerously-skip-permissions'));
+  assert.equal(ro.calls[0].args[ro.calls[0].args.indexOf('--mode') + 1], 'plan');
+  assert.equal(ro.calls[0].args[ro.calls[0].args.indexOf('--json-schema') + 1], '{"type":"object"}');
+
+  const rw = fakeExec(done(agyOk));
+  await agyAgent(rw.exec)({ ...task, access: 'workspace-write', model: 'gemini-4-neon-high' });
+  assert.ok(!rw.calls[0].args.includes('--mode'));
+  assert.equal(rw.calls[0].args[rw.calls[0].args.indexOf('--model') + 1], 'gemini-4-neon-high');
+});
+
+test('agy: stdout 앞줄에 경고 문구가 섞여도 마지막 JSON 줄을 파싱한다', async () => {
+  const { exec } = fakeExec(done(`warning: something\n${agyOk}`));
+  const r = await agyAgent(exec)(task);
+  assert.ok(r.ok);
+  assert.equal((r.output as { status: string }).status, 'question');
+});
+
+test('agy: structured_output이 없으면 invalid-output 실패다', async () => {
+  const noStruct = JSON.stringify({ status: 'SUCCESS', response: 'ok', num_turns: 1 });
+  const r = await agyAgent(fakeExec(done(noStruct)).exec)(task);
+  assert.ok(!r.ok);
+  assert.equal(r.reason, 'invalid-output');
+});

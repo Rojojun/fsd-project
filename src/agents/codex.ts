@@ -19,7 +19,12 @@ const args = (task: AgentTask, schemaFile: string): string[] => [
 type Event = {
   type?: string;
   item?: { type?: string; text?: string };
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: {
+    input_tokens?: number;
+    cached_input_tokens?: number;
+    output_tokens?: number;
+    reasoning_output_tokens?: number;
+  };
 };
 
 const parseLine = (line: string): Event[] => {
@@ -33,13 +38,17 @@ const parseLine = (line: string): Event[] => {
 const parse = (run: ExecResult, task: AgentTask, durationMs: number): AgentResult => {
   const events = run.stdout.split('\n').flatMap(parseLine);
   const turns = events.filter(e => e.type === 'turn.completed');
-  const sum = (key: 'input_tokens' | 'output_tokens') =>
+  const toolCalls = events.filter(e => e.type === 'item.completed' && e.item?.type && e.item.type !== 'agent_message' && e.item.type !== 'error' && e.item.type !== 'reasoning').length;
+  const sum = (key: 'input_tokens' | 'cached_input_tokens' | 'output_tokens' | 'reasoning_output_tokens') =>
     turns.length ? turns.reduce((n, t) => n + (t.usage?.[key] ?? 0), 0) : null;
   // codex는 비용을 알려 주지 않는다. 토큰 수만 남기고 환산은 집계 단계에서 한다.
   const usage: Usage = {
     costUsd: null,
     inputTokens: sum('input_tokens'),
+    cachedInputTokens: sum('cached_input_tokens'),
     outputTokens: sum('output_tokens'),
+    reasoningTokens: sum('reasoning_output_tokens'),
+    toolCalls: events.length ? toolCalls : null,
     turns: turns.length || null,
     durationMs,
   };

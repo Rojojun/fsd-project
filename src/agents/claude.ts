@@ -50,6 +50,7 @@ const parse = (run: ExecResult, task: AgentTask, durationMs: number): AgentResul
   const usage: Usage = {
     costUsd: data?.total_cost_usd ?? null,
     inputTokens: u ? (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : null,
+    cachedInputTokens: u ? (u.cache_read_input_tokens ?? 0) : null,
     outputTokens: u?.output_tokens ?? null,
     turns: data?.num_turns ?? null,
     durationMs,

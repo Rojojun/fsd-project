@@ -263,7 +263,8 @@ fsd cost --json
 
 | 항목 | 뜻 |
 |---|---|
-| `verify.command` | 대상 프로젝트의 E2E 실행 명령. `{id}`는 요구사항 ID로 바뀐다. 종료 코드 0이면 통과다. **기본값이 없다.** |
+| `verify.command` | 대상 프로젝트의 최종 E2E 판정 명령. `{id}`는 요구사항 ID로 바뀐다. 종료 코드 0이면 통과다. **기본값이 없다.** |
+| `verify.agentCommand` | (선택) QA 에이전트가 작성 중 스스로 돌려 볼 가벼운 확인 명령(예: `npx vitest run e2e/{id}`). 생략하면 `verify.command`를 그대로 안내한다. 전체 회귀 명령이 무거운 프로젝트에서 QA 세션 안의 중복 실행을 막는다. |
 | `roles` | 역할마다 어느 에이전트(`claude`, `codex`)와 모델을 쓸지. `dev-backend`, `dev-frontend`를 따로 적지 않으면 `dev`를 따른다. 한 번만 바꾸려면 `fsd tick <노드> --agent codex`. |
 | `agent` | 에이전트 호출 한 번의 시간과 턴 한도 |
 | `wip` | 사람의 승인을 기다리는 초안이 이만큼 쌓이면 새 초안을 만들지 않는다 |

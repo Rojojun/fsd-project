@@ -21,7 +21,13 @@ export type AgentTask = Readonly<{
 export type Usage = Readonly<{
   costUsd: number | null;
   inputTokens: number | null;
+  /** 입력 토큰 가운데 프롬프트 캐시로 읽힌 토큰 수 */
+  cachedInputTokens?: number | null;
   outputTokens: number | null;
+  /** 추론(reasoning/thinking) 토큰 수 (별도 집계하는 모델용) */
+  reasoningTokens?: number | null;
+  /** 에이전트 내부에서 실행한 도구/명령 수 */
+  toolCalls?: number | null;
   turns: number | null;
   durationMs: number;
 }>;

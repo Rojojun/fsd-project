@@ -46,7 +46,9 @@ export const section = (title: string, body: string) => (body.trim() ? `# ${titl
 
 const buildPrompt = (input: SpecTickInput, doc: RequirementDoc, state: RequirementState): string => {
   const { root, docs, skill, policies } = input;
-  const previous = state.status === 'stale' ? readSpec(root, doc.id) : null;
+  const existing = readSpec(root, doc.id);
+  // 요구사항이 바뀌었거나(stale), 이전 사이클에서 초안을 써 두고 디자인 언어 대기 등으로 멈췄다면 그 초안을 이어받는다.
+  const previous = state.status === 'stale' || existing?.reqHash === doc.hash ? existing : null;
   const dependencies = doc.depends.flatMap(id => {
     const dep = readSpec(root, id);
     return dep ? [`## ${id} ${docs.find(d => d.id === id)?.title ?? ''}\n\n${renderSpec(dep)}`] : [];
@@ -62,7 +64,10 @@ const buildPrompt = (input: SpecTickInput, doc: RequirementDoc, state: Requireme
     section('이전 스펙에 대한 사람의 지적 (모두 반영한다)', state.feedback.filter(f => f.about !== 'design').map(f => `- ${f.message}`).join('\n')),
     section('디자인 언어', input.designLanguageReady ? '`design/ui.md`와 `design/ux.md`에 정해져 있다. 디자인 언어에 대해서는 묻지 않는다.' : ''),
     section('선행 요구사항의 확정 스펙', dependencies.join('\n\n')),
-    section('이전 스펙 (요구사항이 바뀌어 다시 확정해야 한다)', previous ? renderSpec(previous) : ''),
+    section(
+      state.status === 'stale' ? '이전 스펙 (요구사항이 바뀌어 다시 확정해야 한다)' : '이전 초안 (이미 작성한 내용을 바탕으로 이어서 확정한다)',
+      previous ? renderSpec(previous) : '',
+    ),
   ].filter(Boolean).join('\n\n---\n\n');
 };
 
@@ -101,6 +106,8 @@ export const tickSpec = async (input: SpecTickInput): Promise<TickResult> => {
     const question = joinQuestions(checked.questions);
     return { ...result, outcome: 'question', message: question, state: apply(state, 'ask', 'spec', { question }, at) };
   }
+  // 초안을 먼저 저장소에 남긴다. 디자인 언어 미비로 잠시 멈추더라도 애써 만든 초안을 잃지 않고 다음 사이클이 이어받는다.
+  writeSpec(root, doc, checked.spec);
   // 디자인이 필요한데 디자인 언어가 없으면 스펙을 확정해도 디자인 단계에서 되돌아온다. 여기서 먼저 묻는다.
   if ((doc.design ?? checked.spec.design.needed) && !input.designLanguageReady) {
     const question = '이 요구사항은 화면 디자인이 필요한데 디자인 언어가 정해져 있지 않습니다. '
@@ -108,8 +115,6 @@ export const tickSpec = async (input: SpecTickInput): Promise<TickResult> => {
       + '디자인이 필요 없다면 요구사항 머리말에 `design: false`를 적어 주세요.';
     return { ...result, outcome: 'question', message: question, state: apply(state, 'ask', 'spec', { question }, at) };
   }
-  // 초안을 저장소에 쓰고, 그 내용의 해시에 승인을 묶는다.
-  writeSpec(root, doc, checked.spec);
   const drafted = apply(state, 'draftSpec', 'spec', { specHash: specHash(root, doc.id)! }, at);
   return { ...result, outcome: 'drafted', message: `스펙 초안 제출: ${checked.spec.summary}`, state: drafted };
 };

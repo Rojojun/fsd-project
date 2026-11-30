@@ -92,6 +92,22 @@ test('QA 프롬프트는 규칙, 스펙, E2E 자리, 실행 명령을 담는다'
   }
 });
 
+test('agentCommand가 따로 있으면 QA에게는 가벼운 확인 명령을 안내하고 실제 판정은 command로 실행한다', async () => {
+  const { agent, tasks } = fakeAgent({ output: plan() }, writesTest);
+  const { exec, calls } = fakeExec();
+  const r = await tickVerify({
+    ...setup(),
+    command: 'npx tsc -p . && npx vitest run --no-file-parallelism',
+    agentCommand: 'npx tsc -p . && npx vitest run e2e/{id}',
+    agent,
+    exec,
+  });
+  assert.equal(r.outcome, 'verified');
+  assert.match(tasks[0].prompt, /작성 중 확인은 이 명령만 실행한다: `npx tsc -p \. && npx vitest run e2e\/A`/);
+  assert.match(tasks[0].prompt, /바깥 게이트가 다음 명령으로 따로 실행한다.*npx vitest run --no-file-parallelism/);
+  assert.deepEqual(calls[0].args, ['-c', 'npx tsc -p . && npx vitest run --no-file-parallelism']);
+});
+
 test('같은 스펙에 대한 계획이 이미 있으면 QA를 다시 부르지 않고 테스트만 돌린다', async () => {
   const first = fakeAgent({ output: plan() }, writesTest);
   const input = setup();

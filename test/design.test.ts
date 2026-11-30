@@ -18,6 +18,10 @@ const CODEX_LIST = (extra = '') => `Name     Command  Args  Env  Cwd  Status    
 rea      npx      -y    -    -    enabled   Unsupported
 old      npx      -y    -    -    disabled  Unsupported
 ${extra}`;
+const AGY_LIST = (extra = '') => `NAME    TYPE   STATUS    COMMAND/URL
+linear  http   enabled   https://mcp.linear.app/mcp
+old     stdio  disabled  old mcp
+${extra}`;
 /** 에이전트별 "mcp list" 출력을 흉내 낸다 */
 const lists = (byAgent: Record<string, string>): Exec => async (command, args) => {
   assert.deepEqual(args, ['mcp', 'list']);
@@ -27,6 +31,8 @@ const lists = (byAgent: Record<string, string>): Exec => async (command, args) =
 test('연결된 MCP 서버만 읽는다', () => {
   assert.deepEqual(connectedServers('claude', CLAUDE_LIST('Penpot: http://localhost:4401/mcp (HTTP) - ✔ Connected')), ['linear', 'Penpot']);
   assert.deepEqual(connectedServers('codex', CODEX_LIST('figma    npx      -y    -    -    enabled   OAuth')), ['rea', 'figma']);
+  assert.deepEqual(connectedServers('agy', AGY_LIST('penpot  http   enabled   http://localhost:9001/mcp')), ['linear', 'penpot']);
+  assert.deepEqual(connectedServers('agy', 'No MCP servers configured.'), []);
 });
 
 test('도구 선택: penpot이 연결되어 있으면 penpot', async () => {

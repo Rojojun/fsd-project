@@ -26,8 +26,12 @@ export type Settings = Config & Readonly<{
   roles: Readonly<Record<Role, RoleSetting>>;
   /** 에이전트 호출 한 번의 한도 */
   agent: Readonly<{ timeoutMs: number; maxTurns: number }>;
-  /** 대상 프로젝트의 E2E 실행 명령. {id}는 요구사항 ID로 바뀐다. 정하지 않으면 verify를 돌릴 수 없다 */
-  verify: Readonly<{ command: string | null; timeoutMs: number }>;
+  /**
+   * 대상 프로젝트의 E2E 실행 명령. {id}는 요구사항 ID로 바뀐다. 정하지 않으면 verify를 돌릴 수 없다.
+   * agentCommand를 따로 적으면 QA 에이전트에게는 그 가벼운 명령(예: e2e/{id} 단독 실행)만 알려 주고,
+   * 최종 판정 게이트는 command(예: 전체 회귀 포함)로 실행한다.
+   */
+  verify: Readonly<{ command: string | null; agentCommand: string | null; timeoutMs: number }>;
   /** 요구사항을 어디서 가져오는가. linear가 없으면 requirements/ 에 사람이 직접 쓴다 */
   source: Readonly<{ linear: LinearFilter | null }>;
   /** 비용을 알려 주지 않는 에이전트(codex)의 단가. 100만 토큰당 달러. 키는 모델 이름 또는 에이전트 이름 */
@@ -49,7 +53,7 @@ const DEFAULT_CONFIG: Settings = {
     'linear-reader': { agent: 'claude', model: 'claude-haiku-5-5' },
   },
   agent: { timeoutMs: 600_000, maxTurns: 30 },
-  verify: { command: null, timeoutMs: 600_000 },
+  verify: { command: null, agentCommand: null, timeoutMs: 600_000 },
   source: { linear: null },
   prices: {},
 };

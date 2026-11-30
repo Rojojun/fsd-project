@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agyAgent } from './agents/agy.ts';
 import { claudeAgent } from './agents/claude.ts';
 import { findServer, listServers } from './agents/mcp.ts';
 import { runInit } from './init.ts';
@@ -43,7 +44,7 @@ const USAGE = `사용법: fsd <명령>
   cost [--json]              에이전트 호출 비용: 전체, 요구사항별, 노드별, 에이전트별
   show <ID>                  요구사항 하나의 상태, 질문, 스펙 초안
   next <spec|design|dev|verify>  노드가 다음에 고를 후보 (실행하지 않음)
-  tick <spec|design|dev|verify|audit> [--agent 이름]  노드를 한 사이클 실행 (claude | codex)
+  tick <spec|design|dev|verify|audit> [--agent 이름]  노드를 한 사이클 실행 (claude | codex | agy)
   answer <ID> <답> [Q번호]   열린 질문에 답한다
   approve <ID> [--ui|--ux]   승인 대기 중인 초안(스펙 또는 디자인)을 확정한다. 디자인은 관점별로 승인할 수 있다
   reject <ID> <사유> [--ui|--ux]  승인 대기 중인 초안을 반려한다. 디자인은 어느 관점의 지적인지 밝힐 수 있다
@@ -115,7 +116,7 @@ const costReport = (s: CostSummary) => {
     `## 노드별\n${table([head('노드'), ...costRows(s.byNode)])}`,
     `## 에이전트별\n${table([head('에이전트 · 모델'), ...costRows(s.byAgent)])}`,
     s.total.unpriced
-      ? '가격 미설정: 비용을 알려 주지 않는 에이전트(codex)의 호출이다. fsd.config.json의 prices에 100만 토큰당 단가를 적으면 어림해서 더한다.'
+      ? '가격 미설정: 비용을 알려 주지 않는 에이전트(codex, agy 등)나 시간 초과 호출이다. fsd.config.json의 prices에 100만 토큰당 단가를 적으면 어림해서 더한다.'
       : '',
     s.total.estimated ? '≈ 표시는 설정의 단가로 토큰에서 어림한 금액이 섞였다는 뜻이다.' : '',
   ].filter(Boolean).join('\n\n');
@@ -173,7 +174,7 @@ const humanCommands: Record<string, (ctx: Ctx, args: string[]) => RequirementSta
   respec: (ctx, [id, reason]) => apply(find(ctx, id), 'respec', 'human', { reason: need(reason, '사유') }, ctx.at),
 };
 
-const AGENTS: Readonly<Record<string, () => Agent>> = { claude: claudeAgent, codex: codexAgent };
+const AGENTS: Readonly<Record<string, () => Agent>> = { claude: claudeAgent, codex: codexAgent, agy: agyAgent };
 
 const option = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 
@@ -218,12 +219,13 @@ const agentFor = (name: string): Agent => {
 type Ticked = Readonly<{ result: TickResult; extra?: Record<string, unknown> }>;
 
 const runSpec = async (ctx: Ctx, config: Settings, args: string[]): Promise<Ticked> => {
+  const forced = option(args, '--agent');
   const role = config.roles['spec-writer'];
   const policyIds = [...new Set(ctx.docs.flatMap(d => d.policies))];
   const result = await tickSpec({
     root: ctx.root, docs: ctx.docs, states: ctx.states, config, at: ctx.at,
-    agent: agentFor(option(args, '--agent') ?? role.agent),
-    settings: { ...config.agent, ...(role.model ? { model: role.model } : {}) },
+    agent: agentFor(forced ?? role.agent),
+    settings: { ...config.agent, ...(role.model && (!forced || forced === role.agent) ? { model: role.model } : {}) },
     skill: loadSkill(ctx.root, 'spec-writer'),
     designLanguageReady: missingLanguage(readDesignLanguage(ctx.root)).length === 0,
     policies: Object.fromEntries(policyIds.map(id => [id, readFileSync(policyFile(ctx.root, id), 'utf8')])),
@@ -271,7 +273,7 @@ const runDev = async (ctx: Ctx, config: Settings, args: string[]): Promise<Ticke
   const result = await tickDev({
     root: ctx.root, docs: ctx.docs, states: ctx.states, config, at: ctx.at,
     agents: Object.fromEntries(parts.map(p => [p, agentFor(forced ?? roleOf[p].agent)])) as Record<(typeof parts)[number], Agent>,
-    models: Object.fromEntries(parts.flatMap(p => (roleOf[p].model && !forced ? [[p, roleOf[p].model]] : []))),
+    models: Object.fromEntries(parts.flatMap(p => (roleOf[p].model && (!forced || forced === roleOf[p].agent) ? [[p, roleOf[p].model]] : []))),
     settings: config.agent,
     skill: loadSkill(ctx.root, 'dev'),
     partGuides: { backend: loadSkill(ctx.root, 'dev-backend'), frontend: loadSkill(ctx.root, 'dev-frontend') },
@@ -287,26 +289,29 @@ const runVerify = async (ctx: Ctx, config: Settings, args: string[]): Promise<Ti
       + '예: { "verify": { "command": "npm run e2e -- {id}" } }   ({id}는 요구사항 ID로 바뀝니다. 테스트는 e2e/<ID>/에 놓입니다.)',
     );
   }
+  const forced = option(args, '--agent');
   const role = config.roles.qa;
   const result = await tickVerify({
     root: ctx.root, docs: ctx.docs, states: ctx.states, config, at: ctx.at,
-    agent: agentFor(option(args, '--agent') ?? role.agent),
-    settings: { ...config.agent, ...(role.model ? { model: role.model } : {}) },
+    agent: agentFor(forced ?? role.agent),
+    settings: { ...config.agent, ...(role.model && (!forced || forced === role.agent) ? { model: role.model } : {}) },
     skill: loadSkill(ctx.root, 'qa'),
     language: readDesignLanguage(ctx.root),
     command: config.verify.command,
+    agentCommand: config.verify.agentCommand,
     commandTimeoutMs: config.verify.timeoutMs,
   });
   return { result };
 };
 
 const runAudit = async (ctx: Ctx, config: Settings, args: string[]): Promise<Ticked> => {
+  const forced = option(args, '--agent');
   const role = config.roles.auditor;
   const policyIds = [...new Set(ctx.docs.flatMap(d => d.policies))];
   const result = await tickAudit({
     root: ctx.root, docs: ctx.docs, states: ctx.states, at: ctx.at,
-    agent: agentFor(option(args, '--agent') ?? role.agent),
-    settings: { ...config.agent, ...(role.model ? { model: role.model } : {}) },
+    agent: agentFor(forced ?? role.agent),
+    settings: { ...config.agent, ...(role.model && (!forced || forced === role.agent) ? { model: role.model } : {}) },
     skill: loadSkill(ctx.root, 'audit'),
     policies: Object.fromEntries(policyIds.map(id => [id, readFileSync(policyFile(ctx.root, id), 'utf8')])),
   });

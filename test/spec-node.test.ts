@@ -135,17 +135,20 @@ test('에이전트가 질문에 직접 번호를 붙여도 번호가 두 번 붙
   assert.equal(r.state!.holds[0].message, '1) 첫째?\n2) 둘째?\n3) 셋째?');
 });
 
-test('디자인이 필요한데 디자인 언어가 정해져 있지 않으면 초안을 내지 않고 사람에게 묻는다', async () => {
-  const needsDesign = { ...spec(), design: { needed: true, reason: '화면이 생긴다' } };
-  const { agent } = fakeAgent({ output: { status: 'done', questions: [], spec: needsDesign } });
+test('디자인이 필요한데 디자인 언어가 정해져 있지 않으면 승인 대기는 붙이지 않고 묻되, 작성한 초안 파일은 보존해 다음 사이클에 넘긴다', async () => {
+  const needsDesign = { ...spec(), summary: '작성해 둔 초안', design: { needed: true, reason: '화면이 생긴다' } };
+  const first = fakeAgent({ output: { status: 'done', questions: [], spec: needsDesign } });
   const input = setup([doc('A')], [register('A', 'req-h', at)]);
-  const r = await tickSpec({ ...input, agent, designLanguageReady: false });
+  const r = await tickSpec({ ...input, agent: first.agent, designLanguageReady: false });
   assert.equal(r.outcome, 'question');
   assert.match(r.state!.holds[0].message, /design\/ui\.md.*design\/ux\.md/s);
-  assert.equal(readSpec(input.root, 'A'), null);
+  assert.equal(readSpec(input.root, 'A')?.summary, '작성해 둔 초안');
 
-  const ready = await tickSpec({ ...input, agent, designLanguageReady: true });
+  const answered = apply(r.state!, 'answer', 'human', { answer: '작성했다' }, at);
+  const second = fakeAgent({ output: { status: 'done', questions: [], spec: needsDesign } });
+  const ready = await tickSpec({ ...input, states: [answered], agent: second.agent, designLanguageReady: true });
   assert.equal(ready.outcome, 'drafted');
+  assert.match(second.tasks[0].prompt, /이전 초안[\s\S]*작성해 둔 초안/);
 });
 
 test('요구사항 머리말이 design: false면 디자인 언어가 없어도 초안을 낸다', async () => {

@@ -23,20 +23,25 @@ export type VerifyTickInput = Readonly<{
   /** QA 규칙 문서(skills/qa.md)의 내용 */
   skill: string;
   language: DesignLanguage;
-  /** 대상 프로젝트의 E2E 실행 명령. {id}는 요구사항 ID로 바뀐다 */
+  /** 대상 프로젝트의 최종 E2E 판정 명령. {id}는 요구사항 ID로 바뀐다 */
   command: string;
+  /** QA 에이전트가 작성 중 스스로 돌려 볼 명령. 생략하면 command를 쓴다 */
+  agentCommand?: string | null;
   commandTimeoutMs: number;
   exec?: Exec;
   at: string;
 }>;
 
-const buildPrompt = (input: VerifyTickInput, doc: RequirementDoc, state: RequirementState, command: string): string => {
+const buildPrompt = (input: VerifyTickInput, doc: RequirementDoc, state: RequirementState, command: string, agentCommand: string): string => {
   const { root, skill, language } = input;
   const design = state.approvedDesignHash !== null ? readDesign(root, doc.id) : null;
   const previous = readQaPlan(root, doc.id);
+  const runGuide = agentCommand === command
+    ? `검증은 이 명령으로 실행된다: \`${command}\`\n이 명령으로 네가 쓴 테스트가 모두 실행되어야 한다.`
+    : `작성 중 확인은 이 명령만 실행한다: \`${agentCommand}\`\n최종 판정은 네가 끝낸 뒤 바깥 게이트가 다음 명령으로 따로 실행한다(네 세션 안에서 전체 명령을 직접 돌리지 않는다): \`${command}\`\n두 명령 모두에서 네가 쓴 테스트가 실행되어야 한다.`;
   return [
     skill.trim(),
-    section('테스트를 둘 곳과 실행 방법', `테스트 파일은 \`${e2ePath(doc.id)}/\` 안에만 쓴다. 이 폴더 밖의 파일은 고치지 않는다.\n검증은 이 명령으로 실행된다: \`${command}\`\n이 명령으로 네가 쓴 테스트가 모두 실행되어야 한다.`),
+    section('테스트를 둘 곳과 실행 방법', `테스트 파일은 \`${e2ePath(doc.id)}/\` 안에만 쓴다. 이 폴더 밖의 파일은 고치지 않는다.\n${runGuide}`),
     section('요구사항', `ID: ${doc.id}\n제목: ${doc.title}\n\n${doc.body}`),
     section('확정된 스펙 (기대 결과의 근거)', renderSpec(readSpec(root, doc.id)!)),
     section('사람이 이미 내린 결정', state.decisions.map(d => `- 질문: ${d.question}\n  답: ${d.answer}`).join('\n')),
@@ -61,6 +66,7 @@ export const tickVerify = async (input: VerifyTickInput): Promise<TickResult> =>
   const doc = docs.find(d => d.id === pick.id)!;
   const state = states.find(s => s.id === pick.id)!;
   const command = input.command.replaceAll('{id}', doc.id);
+  const agentCommand = (input.agentCommand?.trim() ? input.agentCommand : input.command).replaceAll('{id}', doc.id);
   const basis = { specHash: state.approvedSpecHash, designHash: state.approvedDesignHash };
   let run: AgentResult | undefined;
 
@@ -89,7 +95,7 @@ export const tickVerify = async (input: VerifyTickInput): Promise<TickResult> =>
 
   if (!fresh) {
     run = await agent({
-      prompt: buildPrompt(input, doc, state, command),
+      prompt: buildPrompt(input, doc, state, command, agentCommand),
       schema: QA_OUTPUT_SCHEMA,
       cwd: root,
       access: 'workspace-write',

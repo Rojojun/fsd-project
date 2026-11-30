@@ -1,6 +1,6 @@
 {
   "name": "proto-fsd",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "요구사항을 스펙·디자인·구현·검증으로 옮기는 자율 개발 CLI",
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

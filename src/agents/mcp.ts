@@ -13,6 +13,13 @@ export const connectedServers = (agent: string, output: string): string[] => {
     // "이름: 주소 - ✔ Connected". 인증이 필요하거나 연결에 실패한 서버는 제외한다.
     return lines.flatMap(l => /^(.+?): .* - ✔ Connected$/.exec(l)?.[1] ?? []);
   }
+  if (agent === 'agy') {
+    // "NAME  TYPE  STATUS  COMMAND/URL" 표. STATUS가 enabled인 서버만 뽑는다.
+    return lines
+      .map(l => l.split(/\s+/))
+      .filter(cols => cols[2] === 'enabled')
+      .map(cols => cols[0]);
+  }
   // codex: 칸이 공백으로 나뉜 표. 켜져 있고 로그인된 서버만.
   return lines
     .filter(l => /\benabled\b/.test(l) && !/Not logged in/.test(l))

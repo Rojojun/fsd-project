@@ -114,11 +114,13 @@ export const readSpec = (root: string, id: string): SavedSpec | null => {
 /** 스펙 폴더 전체의 지문. 승인과 Spec Gate가 이 값에 묶인다. 폴더 안의 무엇이 바뀌어도 달라진다. */
 export const specHash = (root: string, id: string): string | null => dirHash(specDir(root, id));
 
-/** 폴더 안 모든 파일(하위 폴더 포함)의 상대 경로. 임시 파일은 뺀다. */
+const IGNORED_DIRS = new Set(['target', 'node_modules', '.git']);
+
+/** 폴더 안 모든 파일(하위 폴더 포함)의 상대 경로. 임시 파일과 빌드 산출물 폴더는 뺀다. */
 const filesUnder = (dir: string, prefix = ''): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) return filesUnder(join(dir, entry.name), rel);
+    if (entry.isDirectory()) return IGNORED_DIRS.has(entry.name) ? [] : filesUnder(join(dir, entry.name), rel);
     return entry.isFile() && !entry.name.endsWith('.tmp') ? [rel] : [];
   });
 
